@@ -6,7 +6,9 @@ import {
   getSignalColor,
   WeatherSystem,
   lerp,
-  type SignalMatch
+  calculateTuningHints,
+  type SignalMatch,
+  type TuningDirection
 } from './signal';
 import type { Signal, SignalsData, TunerState, WeatherOffset } from './types';
 
@@ -31,6 +33,7 @@ class Game {
   private signalOverlayActive: boolean = false;
   private binaryStream: string = '';
   private binaryTimer: number = 0;
+  private tuningGuideActive: boolean = false;
 
   private elements: {
     signalFill: HTMLElement;
@@ -40,6 +43,10 @@ class Game {
     binaryStream: HTMLElement;
     foundCount: HTMLElement;
     audioToggle: HTMLButtonElement;
+    tuningGuide: HTMLElement;
+    vhfArrow: HTMLElement;
+    uhfArrow: HTMLElement;
+    antennaArrow: HTMLElement;
   };
 
   constructor() {
@@ -61,7 +68,11 @@ class Game {
       signalDescription: get('signalOverlay').querySelector('.signal-description') as HTMLElement,
       binaryStream: get('signalOverlay').querySelector('.binary-stream') as HTMLElement,
       foundCount: get('foundCount'),
-      audioToggle: get('audioToggle') as HTMLButtonElement
+      audioToggle: get('audioToggle') as HTMLButtonElement,
+      tuningGuide: get('tuningGuide'),
+      vhfArrow: get('vhfArrow'),
+      uhfArrow: get('uhfArrow'),
+      antennaArrow: get('antennaArrow')
     };
   }
 
@@ -159,6 +170,36 @@ class Game {
     ];
   }
 
+  private updateTuningGuide(): void {
+    const hasNearbySignal = this.smoothedStrength > 0.15 && this.smoothedStrength <= 0.7 && this.currentMatch.signal !== null;
+
+    if (hasNearbySignal !== this.tuningGuideActive) {
+      this.tuningGuideActive = hasNearbySignal;
+      this.elements.tuningGuide.classList.toggle('active', hasNearbySignal);
+    }
+
+    if (hasNearbySignal && this.currentMatch.signal) {
+      const hints = calculateTuningHints(this.tuner, this.currentMatch.signal, this.weatherOffset);
+
+      this.updateArrowElement(this.elements.vhfArrow, hints.vhf);
+      this.updateArrowElement(this.elements.uhfArrow, hints.uhf);
+      this.updateArrowElement(this.elements.antennaArrow, hints.antenna);
+    }
+  }
+
+  private updateArrowElement(element: HTMLElement, direction: TuningDirection): void {
+    element.classList.remove('up', 'down', 'locked');
+    element.classList.add(direction);
+
+    if (direction === 'up') {
+      element.textContent = '▲';
+    } else if (direction === 'down') {
+      element.textContent = '▼';
+    } else {
+      element.textContent = '●';
+    }
+  }
+
   private updateUI(): void {
     const fillPercent = Math.min(100, this.smoothedStrength * 100);
     this.elements.signalFill.style.width = `${fillPercent.toFixed(1)}%`;
@@ -180,6 +221,8 @@ class Game {
         }
       }
     }
+
+    this.updateTuningGuide();
 
     this.binaryTimer += 1;
     if (this.binaryTimer > 3 && this.signalOverlayActive) {

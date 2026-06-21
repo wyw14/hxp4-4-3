@@ -35,12 +35,64 @@ export function calculateMatchStrength(
   }
 }
 
+export type TuningDirection = 'up' | 'down' | 'locked';
+
+export interface TuningHints {
+  vhf: TuningDirection;
+  uhf: TuningDirection;
+  antenna: TuningDirection;
+}
+
 export interface SignalMatch {
   signal: Signal | null;
   strength: number;
   vhfMatch: number;
   uhfMatch: number;
   antennaMatch: number;
+}
+
+export function calculateTuningHints(
+  tuner: TunerState,
+  signal: Signal,
+  weatherOffset: WeatherOffset
+): TuningHints {
+  let effectiveVhfRange: [number, number] = [...signal.vhfRange] as [number, number];
+  let effectiveUhfRange: [number, number] = [...signal.uhfRange] as [number, number];
+  let effectiveAntennaRange: [number, number] = [...signal.antennaAngle] as [number, number];
+
+  if (signal.weatherAffected) {
+    effectiveVhfRange = [
+      effectiveVhfRange[0] + weatherOffset.vhfShift,
+      effectiveVhfRange[1] + weatherOffset.vhfShift
+    ];
+    effectiveUhfRange = [
+      effectiveUhfRange[0] + weatherOffset.uhfShift,
+      effectiveUhfRange[1] + weatherOffset.uhfShift
+    ];
+    effectiveAntennaRange = [
+      effectiveAntennaRange[0] + weatherOffset.antennaShift,
+      effectiveAntennaRange[1] + weatherOffset.antennaShift
+    ];
+  }
+
+  const vhfCenter = centerOfRange(effectiveVhfRange);
+  const uhfCenter = centerOfRange(effectiveUhfRange);
+  const antennaCenter = centerOfRange(effectiveAntennaRange);
+
+  const vhfMatch = calculateMatchStrength(tuner.vhf, effectiveVhfRange, 12);
+  const uhfMatch = calculateMatchStrength(tuner.uhf, effectiveUhfRange, 30);
+  const antennaMatch = calculateMatchStrength(tuner.antenna, effectiveAntennaRange, 25);
+
+  const getDirection = (value: number, targetCenter: number, matchStrength: number, lockedThreshold: number = 0.9): TuningDirection => {
+    if (matchStrength >= lockedThreshold) return 'locked';
+    return value < targetCenter ? 'up' : 'down';
+  };
+
+  return {
+    vhf: getDirection(tuner.vhf, vhfCenter, vhfMatch),
+    uhf: getDirection(tuner.uhf, uhfCenter, uhfMatch),
+    antenna: getDirection(tuner.antenna, antennaCenter, antennaMatch)
+  };
 }
 
 export function findBestSignalMatch(
